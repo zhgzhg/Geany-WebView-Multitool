@@ -125,16 +125,38 @@ registered at module load. Consequences:
 sed scripts in `patches/` (loud failure if the target pattern drifts). Never
 hand-edit files under `assets/*/vendor/`.
 
+**Mermaid defaults.** mermaid 12 changed the defaults of the established
+diagram types (ELK layout for flowchart/class/state/ER/requirement, the
+`neo` look, and for flowchart/state a 120px minimum label width plus 120px
+wrapping). `mermaidConfig()` in `preview.js` restores the 11.x rendering —
+`look: classic` everywhere; dagre (and `minNodeWidth: 0`, `wrappingWidth:
+200` for flowchart/state) scoped to exactly those types, because a global
+`layout` would also override mindmap (cose-bilkent) and the types that pin
+their own engine (swimlane, bpmn). A diagram's own front matter or
+`%%{init}%%` still wins (`layout: elk` works); the legacy `flowchart-elk`
+keyword does not override the scoped dagre. Re-check these keys on a
+mermaid bump: the defaults live in the bundle's config literal (`look:"neo"`,
+`minNodeWidth`). `index.html` polyfills `Object.groupBy` (ES2024, WebKitGTK
+≥ 2.44), which chevrotain 13 calls when it validates the usecase-beta
+grammar. mermaid names each SVG `mermaid-<Date.now()>`, so diagrams rendered
+within one millisecond collide — irrelevant in real time, but headless
+virtual-time test harnesses must make `Date.now()` strictly increasing.
+
 ### Third-party licenses
 
 The project itself is **GPL-2.0-only** (root `LICENSE`). Bundled components
-keep their own GPL-compatible licenses — the pinned list lives in
+keep their own licenses — the pinned list lives in
 `assets/VENDOR_VERSIONS.txt`: Microsoft WebView2 SDK (BSD-3-Clause), xterm.js
 + fit/search/web-links addons (MIT), markdown-it and github-markdown-css (MIT),
 markdown-it-task-lists (ISC), markdown-it-anchor (Unlicense),
 markdown-it-toc-done-right (MIT), highlight.js
-(BSD-3-Clause), mermaid (MIT), and DOMPurify (dual Apache-2.0/MPL-2.0,
-**used under MPL-2.0** — the Apache-2.0 option is GPLv2-incompatible).
+(BSD-3-Clause), mermaid (MIT — its single-file bundle embeds **elkjs**
+0.12, EPL-2.0 OR GPL-3.0-or-later, since mermaid 12.3, and **chevrotain**,
+Apache-2.0, through its parser since 11.x), and DOMPurify (dual
+Apache-2.0/MPL-2.0, **used under MPL-2.0** — the Apache-2.0 option is
+GPLv2-incompatible). These web assets are embedded in the module's
+GResource but run in the separate WebView engine. Re-check mermaid's
+embedded dependencies and their licenses on every mermaid bump.
 Notices are retained alongside the vendored files.
 
 ## Terminals
@@ -262,7 +284,11 @@ browser clipboard-permission path is never used.
   negative there and makes `new Terminal()` throw),
   a gated `Date.now` polyfill in `term.js`, and an explicit terminal
   `selectionBackground` whose red channel ≤ 0x7f (packed-RGBA math). The
-  find-in-page controller is native C API and unaffected. Arbitrary web
+  find-in-page controller is native C API and unaffected. mermaid 12's
+  bundled ELK layout (GWT-compiled Java; ~45 constants above 2³¹ — the rest
+  of the bundle has no new ones vs 11.x) only runs for diagrams that ask
+  for `layout: elk` (and the new use-case/agentflow types) — untested on
+  that JSC. Arbitrary web
   sites in the Browser pane may still misbehave there — engine bug, not ours.
 - **NVIDIA proprietary driver on Linux** — WebKit's DMA-BUF renderer often
   fails to allocate GBM buffers, leaving panes blank; the gtk backend sets

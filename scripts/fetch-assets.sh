@@ -21,7 +21,11 @@ MD_TOC=4.2.0
 DOMPURIFY=3.5.1
 GH_MD_CSS=5.9.0
 HLJS=11.13.0
-MERMAID=11.17.2
+MERMAID=12.4.1
+# mermaid's single-file bundle embeds elkjs and chevrotain (see its package.json
+# dependencies): re-check their ranges and licenses on a bump; recorded below.
+MERMAID_ELKJS=0.12.x
+MERMAID_CHEVROTAIN=13.2.x
 
 CDN=https://cdn.jsdelivr.net/npm
 
@@ -97,6 +101,8 @@ strip_srcmap assets/preview/vendor/markdown-it.min.js assets/preview/vendor/mark
 	printf '%-24s %-9s %s\n' "github-markdown-css"    "$GH_MD_CSS"     "MIT"
 	printf '%-24s %-9s %s\n' "highlight.js"           "$HLJS"          "BSD-3-Clause"
 	printf '%-24s %-9s %s\n' "mermaid"                "$MERMAID"       "MIT"
+	printf '%-24s %-9s %s\n' "  embeds elkjs"         "$MERMAID_ELKJS" "EPL-2.0 OR GPL-3.0-or-later"
+	printf '%-24s %-9s %s\n' "  embeds chevrotain"    "$MERMAID_CHEVROTAIN" "Apache-2.0"
 } > assets/VENDOR_VERSIONS.txt
 
 echo "wrote assets/VENDOR_VERSIONS.txt"

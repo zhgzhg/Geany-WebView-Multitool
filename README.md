@@ -9,7 +9,9 @@ this plugin:
   local images, section links,
   [Mermaid](https://mermaid.js.org/) diagrams (```` ```mermaid ```` fences,
   and bare `.mmd`/`.mermaid` files) with per-diagram zoom and drag-to-pan
-  controls, GitLab-style `[[_TOC_]]` / `[TOC]` tables of contents, YAML /
+  controls (classic look and dagre layout by default; a diagram can ask for
+  another, e.g. `layout: elk` in its front matter), GitLab-style
+  `[[_TOC_]]` / `[TOC]` tables of contents, YAML /
   TOML / JSON front matter shown GitLab-style as a highlighted code block,
   dark/light background toggle, code-block copy buttons; links to local
   files open them in the editor, external links in your OS browser — or,

@@ -208,16 +208,36 @@
 		}
 	}
 
+	/* Mermaid 12 changed the defaults of the established diagram types: ELK
+	 * layout for flowchart/class/state/ER/requirement, the "neo" look (and a
+	 * redux-color theme, overridden by ours anyway) for most of them, and for
+	 * flowchart/state a 120px minimum label width plus 120px wrapping (was
+	 * 200). Restore the 11.x rendering: classic look everywhere, and dagre
+	 * with the old label sizing for exactly those types — scoped, because a
+	 * global layout would also override mindmap (cose-bilkent) and the types
+	 * that pin their own engine (swimlane, bpmn). A diagram's own front
+	 * matter / %%{init}%% still wins, so `layout: elk` keeps working where a
+	 * document asks for it. */
+	function mermaidConfig(theme) {
+		return {
+			startOnLoad: false,
+			securityLevel: "strict",
+			suppressErrorRendering: true,   /* no error bomb on half-typed diagrams */
+			theme: (theme === "light") ? "default" : "dark",
+			look: "classic",
+			flowchart:   { layout: "dagre", minNodeWidth: 0, wrappingWidth: 200 },
+			state:       { layout: "dagre", minNodeWidth: 0, wrappingWidth: 200 },
+			class:       { layout: "dagre" },
+			er:          { layout: "dagre" },
+			requirement: { layout: "dagre" }
+		};
+	}
+
 	function mermaidSetTheme(theme) {
 		if (!window.mermaid || theme === mermaidTheme)
 			return;
 		mermaidTheme = theme;
-		mermaid.initialize({
-			startOnLoad: false,
-			securityLevel: "strict",
-			suppressErrorRendering: true,   /* no error bomb on half-typed diagrams */
-			theme: (theme === "light") ? "default" : "dark"
-		});
+		mermaid.initialize(mermaidConfig(theme));
 		svgCache = Object.create(null); svgCacheN = 0;   /* old-theme SVGs */
 		renderMermaid(true);
 	}

@@ -13,4 +13,6 @@ markdown-it-toc-done-right 4.2.0   MIT
 dompurify                3.5.1     Apache-2.0 OR MPL-2.0
 github-markdown-css      5.9.0     MIT
 highlight.js             11.13.0   BSD-3-Clause
-mermaid                  11.17.2   MIT
+mermaid                  12.4.1    MIT
+  embeds elkjs           0.12.x    EPL-2.0 OR GPL-3.0-or-later
+  embeds chevrotain      13.2.x    Apache-2.0

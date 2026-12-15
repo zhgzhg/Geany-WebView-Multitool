@@ -123,6 +123,18 @@
        monotonic clock BEFORE it loads. */
     if (Date.now() < 0 && window.performance && performance.now() >= 0)
       Date.now = function () { return Math.floor(performance.now()); };
+    /* mermaid 12's parser library (chevrotain 13) calls Object.groupBy (ES2024;
+       WebKitGTK >= 2.44) when it validates a grammar — in 12.4.1 that is the
+       usecase-beta parser, which fails without it on older engines. */
+    if (typeof Object.groupBy !== "function")
+      Object.groupBy = function (items, key) {
+        var out = Object.create(null), i = 0;
+        for (var x of items) {
+          var k = key(x, i++);
+          (out[k] || (out[k] = [])).push(x);
+        }
+        return out;
+      };
   </script>
   <script src="vendor/mermaid.min.js"></script>
   <script src="preview.js"></script>

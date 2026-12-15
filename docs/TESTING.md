@@ -39,6 +39,15 @@ geany -v
       preview page itself never navigates away or goes stale.
 - [ ] Code-block copy button copies to the system clipboard.
 - [ ] Dark/light toggle works, persists, and both themes stay readable.
+- [ ] Mermaid: flowchart, sequence, class, state, ER, gantt, pie, mindmap and
+      architecture fences render with the classic look and dagre layout
+      (as with mermaid 11); the dark/light toggle re-renders them; a bare
+      `.mmd` file renders as one diagram; − / % / + zoom and drag-to-pan
+      work; a half-typed diagram keeps showing its source (no error box);
+      a diagram inside a collapsed `<details>` renders when expanded.
+- [ ] Mermaid opt-ins: front matter `config: layout: elk` lays the diagram
+      out with ELK; a `usecase-beta` diagram renders. **macOS**: check both
+      (ELK is the code most exposed to the MacPorts JSC number bug).
 - [ ] HTML mode renders (auto by file type + forced via toolbar/Preferences);
       mode changes persist.
 
