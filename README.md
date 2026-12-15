@@ -58,8 +58,9 @@ ninja -C build devinstall  # per-user: %APPDATA%/geany/plugins
 
 `devinstall` places two files: the plugin and `WebView2Loader.dll` — the
 app-shipped bootstrap that locates the WebView2 Runtime, required next to
-the plugin. To install into a plain (installer-based) Geany, copy those same
-two files into `%APPDATA%\geany\plugins` (per-user, no admin rights) or
+the plugin. `ninja` keeps both side by side in `build\`, the loader matching
+the pinned SDK. To install into a plain (installer-based) Geany, copy those
+same two files into `%APPDATA%\geany\plugins` (per-user, no admin rights) or
 `C:\Program Files\Geany\lib\geany` (all users); the plugin needs no other
 DLLs beyond what Geany itself bundles.
 

@@ -89,6 +89,10 @@ if host_sys == 'windows'
   if webview2.found()
     deps += webview2.get_variable('webview2_dep')
     runtime_files += webview2.get_variable('webview2_loader_dll')
+    # Also copy the loader next to the built module on every build, so the
+    # build dir always holds a matching, ready-to-deploy DLL pair that follows
+    # SDK bumps (and clip_repro.exe finds it there).
+    import('fs').copyfile(webview2.get_variable('webview2_loader_dll')[0])
     add_project_arguments('-DHAVE_WEBVIEW2=1', language : ['c', 'cpp'])
     # WebView2.h carries MSVC `#pragma warning(...)` directives; don't let them
     # spam the build under -Wall.
