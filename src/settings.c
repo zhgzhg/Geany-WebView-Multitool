@@ -67,6 +67,9 @@ void settings_save(GwvState *st)
 	g_key_file_set_boolean(kf, GWV_CFG_GROUP, "preview_links_in_browser", st->links_in_browser);
 	g_key_file_set_boolean(kf, GWV_CFG_GROUP, "terminal_primary_selection", st->term_primary);
 	g_key_file_set_boolean(kf, GWV_CFG_GROUP, "terminal_search", st->term_search);
+	g_key_file_set_boolean(kf, GWV_CFG_GROUP, "terminal_links", st->term_links);
+	g_key_file_set_boolean(kf, GWV_CFG_GROUP, "terminal_links_in_browser",
+	                       st->term_links_in_browser);
 	g_key_file_set_boolean(kf, GWV_CFG_GROUP, "tools_copy_file_path", st->tools_copy_path);
 	g_key_file_set_boolean(kf, GWV_CFG_GROUP, "tools_simplify_typography", st->tools_typography);
 	for (int i = 0; i < GWV_TYPO_COUNT; i++)
@@ -106,6 +109,8 @@ void settings_load(GwvState *st)
 	st->links_in_browser = FALSE; /* opt-in: it changes where links open */
 	st->term_primary    = TRUE;
 	st->term_search     = TRUE;
+	st->term_links      = TRUE;
+	st->term_links_in_browser = FALSE;   /* opt-in, like the preview's */
 	st->tools_copy_path = TRUE;
 	st->tools_typography  = TRUE;
 	for (int i = 0; i < GWV_TYPO_COUNT; i++)
@@ -145,6 +150,10 @@ void settings_load(GwvState *st)
 		if (err == NULL) st->term_primary = b; else g_clear_error(&err);
 		b = g_key_file_get_boolean(kf, GWV_CFG_GROUP, "terminal_search", &err);
 		if (err == NULL) st->term_search = b; else g_clear_error(&err);
+		b = g_key_file_get_boolean(kf, GWV_CFG_GROUP, "terminal_links", &err);
+		if (err == NULL) st->term_links = b; else g_clear_error(&err);
+		b = g_key_file_get_boolean(kf, GWV_CFG_GROUP, "terminal_links_in_browser", &err);
+		if (err == NULL) st->term_links_in_browser = b; else g_clear_error(&err);
 		b = g_key_file_get_boolean(kf, GWV_CFG_GROUP, "tools_copy_file_path", &err);
 		if (err == NULL) st->tools_copy_path = b; else g_clear_error(&err);
 		b = g_key_file_get_boolean(kf, GWV_CFG_GROUP, "tools_simplify_typography", &err);
@@ -207,16 +216,18 @@ void settings_load(GwvState *st)
 		settings_save(st);   /* first run: create it with defaults */
 	}
 	g_debug("GWV: settings loaded: preview=%d browser=%d links=%d term=%d side=%d "
-	        "font=%s/%d scrollback=%d",
+	        "term_links=%d/%d font=%s/%d scrollback=%d",
 	        st->enable_preview, st->enable_browser, st->links_in_browser,
 	        st->term_instances, st->side_instances,
+	        st->term_links, st->term_links_in_browser,
 	        st->term_font_family, st->term_font, st->term_scrollback);
 }
 
 void settings_apply(GwvState *st, gboolean enable_preview, gboolean enable_browser,
                     const char *browser_home, gboolean links_in_browser,
                     gboolean term_primary,
-                    gboolean term_search, gboolean tools_copy_path,
+                    gboolean term_search, gboolean term_links,
+                    gboolean term_links_in_browser, gboolean tools_copy_path,
                     gboolean tools_typography, const gboolean *typography_groups,
                     int term_instances, int side_instances,
                     const char *term_font_desc, int term_scrollback,
@@ -251,6 +262,8 @@ void settings_apply(GwvState *st, gboolean enable_preview, gboolean enable_brows
 		st->typography_groups[i] = typography_groups[i];
 	st->term_primary = term_primary;   /* consulted live at message time */
 	st->term_search  = term_search;    /* pushed with term.config below  */
+	st->term_links   = term_links;     /* ditto (and checked at click time) */
+	st->term_links_in_browser = term_links_in_browser;   /* at click time */
 
 	settings_parse_font(st, term_font_desc);   /* pushed with term.config below */
 	st->term_scrollback = CLAMP(term_scrollback, 0, 1000000);   /* ditto */
@@ -294,6 +307,8 @@ static void on_configure_response(GtkDialog *dialog, gint response, gpointer use
 		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(st->cfg_chk_links)),
 		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(st->cfg_chk_primary)),
 		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(st->cfg_chk_search)),
+		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(st->cfg_chk_term_links)),
+		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(st->cfg_chk_term_links_browser)),
 		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(st->cfg_chk_copy_path)),
 		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(st->cfg_chk_typography)),
 		typo_groups,
@@ -335,6 +350,18 @@ static GtkWidget *pref_group(GtkWidget *parent_box, const gchar *title)
 	gtk_container_add(GTK_CONTAINER(frame), grp);
 	gtk_box_pack_start(GTK_BOX(parent_box), frame, FALSE, FALSE, 0);
 	return grp;
+}
+
+/* The terminal's "open links in the browser pane" option means something only
+ * while links are recognized at all and that pane is enabled — two sources,
+ * so a handler on both instead of a property binding. */
+static void sync_term_links_sensitivity(GtkToggleButton *button, gpointer user)
+{
+	(void) button;
+	GwvState *st = user;
+	gtk_widget_set_sensitive(st->cfg_chk_term_links_browser,
+		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(st->cfg_chk_term_links)) &&
+		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(st->cfg_chk_browser)));
 }
 
 /* Height the settings page may take before it starts scrolling: the work area
@@ -454,6 +481,34 @@ GtkWidget *gwv_configure(GeanyPlugin *plugin, GtkDialog *dialog, gpointer pdata)
 		  "receive Ctrl+F itself."));
 	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(st->cfg_chk_search), st->term_search);
 	gtk_box_pack_start(GTK_BOX(grp), st->cfg_chk_search, FALSE, FALSE, 0);
+
+	st->cfg_chk_term_links = gtk_check_button_new_with_mnemonic(
+		_("Recognize _web links (Ctrl+click opens them)"));
+	gtk_widget_set_tooltip_text(st->cfg_chk_term_links,
+		_("http(s) URLs in the terminal output — plain text and OSC 8 "
+		  "hyperlinks alike — get a dotted underline; Ctrl+click opens them in "
+		  "your OS browser, or by the option below in the " GWV_BROWSER_LABEL
+		  " pane. A plain click keeps selecting text."));
+	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(st->cfg_chk_term_links), st->term_links);
+	gtk_box_pack_start(GTK_BOX(grp), st->cfg_chk_term_links, FALSE, FALSE, 0);
+
+	/* Indented under the option it depends on; it also needs the browser pane
+	 * (that group sits above, so its checkbox exists by now). */
+	st->cfg_chk_term_links_browser = gtk_check_button_new_with_mnemonic(
+		_("O_pen links in the " GWV_BROWSER_LABEL " pane"));
+	gtk_widget_set_tooltip_text(st->cfg_chk_term_links_browser,
+		_("Ctrl+clicked links open in the " GWV_BROWSER_LABEL " pane instead "
+		  "of your OS browser. Needs that pane; while it is disabled, links "
+		  "go to the OS browser."));
+	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(st->cfg_chk_term_links_browser),
+	                             st->term_links_in_browser);
+	g_object_set(st->cfg_chk_term_links_browser, "margin-start", 18, NULL);
+	gtk_box_pack_start(GTK_BOX(grp), st->cfg_chk_term_links_browser, FALSE, FALSE, 0);
+	g_signal_connect(st->cfg_chk_term_links, "toggled",
+	                 G_CALLBACK(sync_term_links_sensitivity), st);
+	g_signal_connect(st->cfg_chk_browser, "toggled",
+	                 G_CALLBACK(sync_term_links_sensitivity), st);
+	sync_term_links_sensitivity(NULL, st);
 
 	gchar *font = settings_font_desc(st);
 	st->cfg_font_btn = gtk_font_button_new_with_font(font);

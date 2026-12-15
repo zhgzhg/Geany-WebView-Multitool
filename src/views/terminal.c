@@ -8,6 +8,7 @@
  * SPDX-License-Identifier: GPL-2.0-only
  */
 #include "views/terminal.h"
+#include "views/browser.h"
 #include "view.h"
 
 static gchar *resolve_shell(GwvState *st)
@@ -183,9 +184,11 @@ static void on_ch_term_init(Bridge *bridge, const char *payload, gpointer user)
 	}
 	GString *cfg = g_string_new(NULL);
 	g_string_append_printf(cfg,
-		"{\"count\":%d,\"fontSize\":%d,\"scrollback\":%d,\"search\":%s,\"fontFamily\":",
+		"{\"count\":%d,\"fontSize\":%d,\"scrollback\":%d,\"search\":%s,\"links\":%s,"
+		"\"fontFamily\":",
 		MAX(1, count), v->st->term_font, v->st->term_scrollback,
-		v->st->term_search ? "true" : "false");
+		v->st->term_search ? "true" : "false",
+		v->st->term_links ? "true" : "false");
 	bridge_json_append_quoted(cfg, v->st->term_font_family != NULL
 	                               ? v->st->term_font_family : "");
 	g_string_append_c(cfg, '}');
@@ -252,6 +255,36 @@ static void on_ch_paste_primary(Bridge *bridge, const char *payload, gpointer us
 	if (text != NULL)
 		bridge_post_text(v->bridge, "term.paste", "text", text);
 	g_free(text);
+}
+
+/* A Ctrl+clicked link (term.js: plain-text URLs and OSC 8 hyperlinks). The
+ * page sends only http(s), in parsed ASCII form, but terminal output is
+ * untrusted and the OS opener launches whatever a string names (a program, a
+ * file: URL) — so the scheme is checked again here. By setting the Web
+ * Browser pane shows the link; otherwise, or while that pane does not exist,
+ * the OS browser opens it. */
+static void on_ch_open_link(Bridge *bridge, const char *payload, gpointer user)
+{
+	(void) bridge;
+	GwvView *v = user;
+	GwvState *st = v->st;
+	if (!st->term_links)
+		return;
+	gchar *url = bridge_payload_get_string(payload, "url");
+	GUri *u = (url != NULL) ? g_uri_parse(url, G_URI_FLAGS_NONE, NULL) : NULL;
+	const gchar *scheme = (u != NULL) ? g_uri_get_scheme(u) : NULL;  /* lowercased */
+	if (g_strcmp0(scheme, "http") != 0 && g_strcmp0(scheme, "https") != 0) {
+		g_debug("GWV: terminal link refused (not an http(s) URL): %s",
+		        url != NULL ? url : "(none)");
+	} else if (st->term_links_in_browser && gwv_browser_open(st, url)) {
+		g_debug("GWV: terminal link -> browser pane: %s", url);
+	} else {
+		g_debug("GWV: terminal link -> OS browser: %s", url);
+		wv_host_open_external(url);
+	}
+	if (u != NULL)
+		g_uri_unref(u);
+	g_free(url);
 }
 
 /* The backend's web widget inside the container (first child on GTK; win32
@@ -355,6 +388,7 @@ GwvView *gwv_terminal_new_view(GwvState *st, GtkNotebook *notebook)
 		bridge_on(v->bridge, "ui.pasteTerminal", on_ch_term_paste,    v);
 		bridge_on(v->bridge, "ui.setPrimary",    on_ch_set_primary,   v);
 		bridge_on(v->bridge, "ui.pastePrimary",  on_ch_paste_primary, v);
+		bridge_on(v->bridge, "ui.openLink",      on_ch_open_link,     v);
 	}
 	/* Own the middle button on the web widget (PRIMARY paste, no double-paste
 	 * from WebKit's builtin). Handlers die with the widget. */

@@ -64,6 +64,10 @@ destroy, plus:
   in the OS browser. `target=_blank` / middle-click takes the same route.
   Browsing views (Browser pane) navigate freely and `target=_blank` stays
   in-view.
+- `wv_host_open_external()` — that same OS-browser opener (`ShellExecuteW` /
+  `gtk_show_uri_on_window`) for views that route links themselves over the
+  bridge (the terminal's Ctrl+clicked URLs). It launches whatever the string
+  names, so callers vet the scheme first.
 - History + find: `go_back/go_forward/reload`, `find/find_next/find_stop`,
   and the capability query `wv_host_needs_find_ui()` — WebView2 ships the
   Edge find bar (Ctrl+F is a browser accelerator there), WebKitGTK has only
@@ -96,7 +100,7 @@ HTML-preview iframe runs untrusted content that could otherwise post
 `ui.copy` etc. directly).
 
 Channel naming: `pty.*` (terminal I/O, payloads carry an instance `id`),
-`preview.*`, `term.*` (page config), `ui.*` (clipboard/focus helpers).
+`preview.*`, `term.*` (page config), `ui.*` (clipboard/focus/link helpers).
 
 ## Asset pipeline
 
@@ -126,7 +130,7 @@ hand-edit files under `assets/*/vendor/`.
 The project itself is **GPL-2.0-only** (root `LICENSE`). Bundled components
 keep their own GPL-compatible licenses — the pinned list lives in
 `assets/VENDOR_VERSIONS.txt`: Microsoft WebView2 SDK (BSD-3-Clause), xterm.js
-+ fit addon (MIT), markdown-it and github-markdown-css (MIT),
++ fit/search/web-links addons (MIT), markdown-it and github-markdown-css (MIT),
 markdown-it-task-lists (ISC), markdown-it-anchor (Unlicense),
 markdown-it-toc-done-right (MIT), highlight.js
 (BSD-3-Clause), mermaid (MIT), and DOMPurify (dual Apache-2.0/MPL-2.0,
@@ -144,6 +148,30 @@ the second placement by wrapping whatever occupies Geany's editor-area slot
 it compose with the Split Window plugin in either activation order (both
 plugins re-resolve parents at un/split time; splitwindow.c vacates a paned
 slot before re-adding).
+
+Web links: plain-text http(s) URLs are found by xterm's web-links addon
+(loaded per terminal only while the setting is on), OSC 8 hyperlinks by
+xterm's built-in provider through the `linkHandler` option — left unset,
+xterm answers a click with a JS `confirm()` and a blank `window.open()`. Both
+fire on **Ctrl+click** only: xterm activates a link on the mouseup of a plain
+click, which would steal click-to-focus and double-click word selection. The
+page posts `ui.openLink` with the parsed ASCII href; `terminal.c` re-checks
+the scheme (output is untrusted) and routes it to the Browser pane
+(`gwv_browser_open()`, which also unhides the sidebar) or
+`wv_host_open_external()`.
+
+xterm underlines a link only while hovered, so `term.js` adds a persistent
+dotted mark as **decorations** (overlay elements xterm positions; it hides
+them on the alternate screen). A throttled pass after output
+(`onWriteParsed`) and viewport moves re-reads the visible rows — public
+`onRender` fires only for viewport changes, not content redraws — and diffs
+against the existing marks, keeping a margin around the viewport. Plain-text
+detection repeats the addon's regex and URL check so a mark always means a
+clickable link. OSC 8 targets have no public API: the pass reads
+`cell.extended.urlId` and `_core._oscLinkService` (xterm 6.0.0 internals,
+feature-checked, consulted only after an http(s) OSC 8 sequence was seen) —
+**re-check them on an xterm bump**; if they move, OSC 8 links merely lose
+the persistent mark.
 
 The PTY services (`services/pty_*.c`) marshal reads onto the GTK main thread
 via a ref-counted link (safe teardown: kill wakes the reader; queued idles

@@ -57,6 +57,23 @@ geany -v
       keeps ~30000 lines; Ctrl+F still finds text deep in the scrollback).
 - [ ] Selection shows a visible highlight; select in the editor →
       middle-click in the terminal pastes (and vice versa); no double-paste.
+- [ ] Web links: `echo https://example.com/a?b=1` shows a dotted blue
+      underline right away; hovering adds xterm's solid underline and a
+      "Ctrl+click to open the link" tooltip; a plain click or double-click
+      only selects; **Ctrl+click** opens it in the OS browser. An OSC 8
+      hyperlink (`printf '\e]8;;https://example.com\e\\link\e]8;;\e\\\n'`)
+      does the same — no confirm dialog; a `file://` one (`ls --hyperlink`)
+      gets no mark. A URL wrapped over two rows is marked on both; marks
+      follow scrolling and resizing; inside `less`/`vim` (alternate screen)
+      only the hover underline shows.
+- [ ] With "Open links in the Web Browser (WVM) pane" on, Ctrl+click opens
+      the link there and brings its tab — and a hidden sidebar — to the
+      front. The option greys out while "Recognize web links" or the
+      browser pane is off; with the pane disabled, links go to the OS
+      browser. With recognition off the dotted marks disappear, plain URLs
+      no longer underline on hover and Ctrl+click does nothing (OSC 8 links
+      still underline on hover — xterm's built-in provider can't be
+      switched off — but stay inert); applies live, both panes.
 - [ ] Instances > 1: tab row appears, shells spawn lazily per tab,
       background tab tints amber on output and clears when viewed.
 - [ ] Count lowered: highest tabs close, shells end. Count 0: pane disappears.

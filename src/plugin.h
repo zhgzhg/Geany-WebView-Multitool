@@ -93,6 +93,8 @@ struct GwvState {
 	gboolean     links_in_browser; /* preview's http(s) links -> browser pane  */
 	gboolean     term_primary;    /* PRIMARY selection + middle-click paste   */
 	gboolean     term_search;     /* Ctrl+F find bar in the terminal panes    */
+	gboolean     term_links;      /* terminal URLs clickable (Ctrl+click)     */
+	gboolean     term_links_in_browser; /* ... and open in the browser pane   */
 	gboolean     tools_copy_path; /* "Copy File Path (WVM)" in the Tools menu   */
 	gboolean     tools_typography;  /* "Simplify Typography (WVM)" in Tools menu  */
 	gboolean     typography_groups[GWV_TYPO_COUNT]; /* symbol groups it replaces */
@@ -120,6 +122,8 @@ struct GwvState {
 	GtkWidget   *cfg_font_btn;         /* terminal font (family + size px)   */
 	GtkWidget   *cfg_spin_scrollback;  /* terminal scrollback lines          */
 	GtkWidget   *cfg_chk_search;       /* terminal Ctrl+F find bar           */
+	GtkWidget   *cfg_chk_term_links;   /* terminal URLs clickable            */
+	GtkWidget   *cfg_chk_term_links_browser; /* ... opened in the browser pane */
 	guint        term_snooper;     /* key snooper id while a terminal exists  */
 };
 

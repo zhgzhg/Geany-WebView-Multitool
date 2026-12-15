@@ -398,6 +398,18 @@ char *wv_host_format_url(const char *host_name, const char *path)
 	return g_strdup_printf(GWV_SCHEME "://%s/%s", host_name, path != NULL ? path : "");
 }
 
+/* The OS default handler, as on_decide_policy's external-link fallback. */
+void wv_host_open_external(const char *url)
+{
+	if (url == NULL || *url == '\0')
+		return;
+	GError *err = NULL;
+	if (!gtk_show_uri_on_window(NULL, url, GDK_CURRENT_TIME, &err)) {
+		g_warning("GWV: could not open %s: %s", url, err->message);
+		g_error_free(err);
+	}
+}
+
 WvHost *wv_host_new(GtkWidget *container, const WvHostConfig *config,
                     const WvHostCallbacks *cb, gpointer user)
 {

@@ -22,7 +22,9 @@ int         settings_preview_mode_value(const char *name);
  * persist. `term_shell` may be NULL/empty for platform auto-detection;
  * `browser_home` NULL/empty means about:blank; `links_in_browser` sends the
  * preview's external http(s) links to the browser pane (when it exists)
- * instead of the OS browser. `term_font_desc` is a
+ * instead of the OS browser. `term_links` makes URLs in the terminals
+ * Ctrl+clickable; `term_links_in_browser` opens those in the browser pane
+ * (when it exists) instead of the OS browser. `term_font_desc` is a
  * Pango-style "Family Size" description (the size is used as px); NULL/empty
  * or unparsable input keeps the current font. `typography_groups` points at
  * GWV_TYPO_COUNT booleans — the groups the Simplify Typography action replaces.
@@ -30,7 +32,8 @@ int         settings_preview_mode_value(const char *name);
 void settings_apply(GwvState *st, gboolean enable_preview, gboolean enable_browser,
                     const char *browser_home, gboolean links_in_browser,
                     gboolean term_primary,
-                    gboolean term_search, gboolean tools_copy_path,
+                    gboolean term_search, gboolean term_links,
+                    gboolean term_links_in_browser, gboolean tools_copy_path,
                     gboolean tools_typography, const gboolean *typography_groups,
                     int term_instances, int side_instances,
                     const char *term_font_desc, int term_scrollback,

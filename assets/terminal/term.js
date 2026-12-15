@@ -9,11 +9,14 @@
  *
  * Channels:
  *   -> term.init  {}             ask native for the configuration
- *   <- term.config{count,fontSize,fontFamily,scrollback,search}
- *                                 instance count, font, scrollback depth and
- *                                 whether Ctrl+F opens the find bar (all
- *                                 re-pushed on settings apply; with search
- *                                 off, Ctrl+F goes to the shell)
+ *   <- term.config{count,fontSize,fontFamily,scrollback,search,links}
+ *                                 instance count, font, scrollback depth,
+ *                                 whether Ctrl+F opens the find bar and
+ *                                 whether URLs are clickable (all re-pushed
+ *                                 on settings apply; with search off, Ctrl+F
+ *                                 goes to the shell)
+ *   -> ui.openLink {url}         a Ctrl+clicked http(s) link (native opens it
+ *                                 in the browser pane or the OS browser)
  *   -> pty.start  {id,cols,rows} ask native to spawn the shell for id
  *   -> pty.data   {id,data}      keyboard/paste input (UTF-8 bytes, base64)
  *   -> pty.resize {id,cols,rows} pty resize
@@ -38,7 +41,8 @@
 	var tabbar = document.getElementById("tabbar");
 	var termsEl = document.getElementById("terms");
 
-	var slots = {};      /* id -> {id, btn, div, term, fit, search, exited, lastCols, lastRows} */
+	var slots = {};      /* id -> {id, btn, div, term, fit, search, links, marks, markTimer,
+	                        oscHttp, exited, lastCols, lastRows} */
 	var count = 0;       /* configured instance count (term.config) */
 	var activeId = 0;
 	var MAXT = 8;        /* total-tab cap — mirrors the settings clamp */
@@ -116,6 +120,209 @@
 		closeFind();
 	});
 
+	/* ------------------------------ web links ----------------------------- */
+
+	/* http(s) URLs in the output become links: plain-text ones through the
+	 * web-links addon (loaded per terminal only while the setting is on, so
+	 * "off" drops the hover underline too), OSC 8 hyperlinks through xterm's
+	 * own provider via the linkHandler option — without a handler xterm
+	 * answers a click with a confirm() dialog and a blank window.open().
+	 * Opening takes Ctrl+click (Cmd+click): xterm fires a link on the mouseup
+	 * of a plain click, which would hijack click-to-focus and double-click
+	 * word selection. Native picks the destination (browser pane or OS
+	 * browser) and re-checks the scheme. */
+	var linksEnabled = true;   /* replaced by term.config (the native setting) */
+
+	function openLink(e, uri) {
+		if (!linksEnabled || !e || !(e.ctrlKey || e.metaKey)) return;
+		var url;
+		try { url = new URL(uri); } catch (err) { return; }
+		if (url.protocol !== "http:" && url.protocol !== "https:") return;
+		/* href is the parsed ASCII form (punycode host, %-encoded path), which
+		 * native's strict URI parser accepts — non-Latin wiki links included. */
+		bridge.post("ui.openLink", { url: url.href });
+	}
+	function linkHover() {
+		if (linksEnabled) termsEl.title = "Ctrl+click to open the link";
+	}
+	function linkLeave() {
+		termsEl.removeAttribute("title");
+	}
+	var oscLinkHandler = { activate: openLink, hover: linkHover, leave: linkLeave,
+	                       allowNonHttpProtocols: false };
+
+	/* Load or unload a terminal's plain-text URL detector to match the setting
+	 * (the persistent marks below follow on their next pass). */
+	function syncLinks(slot) {
+		if (!slot.term) return;
+		if (linksEnabled && !slot.links) {
+			slot.links = new WebLinksAddon.WebLinksAddon(openLink,
+				{ hover: linkHover, leave: linkLeave });
+			slot.term.loadAddon(slot.links);
+		} else if (!linksEnabled && slot.links) {
+			slot.links.dispose();
+			slot.links = null;
+		}
+		scheduleLinkMarks(slot);
+	}
+
+	/* Recognized links look like links without hovering too: a dotted
+	 * underline (.link-mark in index.html) drawn as xterm decorations —
+	 * overlay elements xterm positions, and hides on the alternate screen, so
+	 * full-screen apps keep only the hover underline. A pass re-reads the
+	 * viewport rows and diffs against the existing marks, so rewritten lines,
+	 * reflow on resize and the setting are all picked up; marks just outside
+	 * the viewport are kept for smooth scrolling, farther ones dropped. Passes
+	 * follow output and viewport moves, at most every 50 ms. Plain-text detection mirrors the
+	 * web-links addon (same pattern, same URL check), so a mark always means
+	 * a Ctrl+clickable link. */
+	var URL_RE = /(https?|HTTPS?):[/]{2}[^\s"'!*(){}|\\\^<>`]*[^\s"':,.!?{}|\\\^~\[\]`()<>]/g;
+
+	/* The addon's acceptance test: it drops matches whose host the URL parser
+	 * rewrites (IDN, %-escapes …). */
+	function addonAcceptsUrl(text) {
+		try {
+			var u = new URL(text);
+			var head = u.protocol + "//" + (u.username
+				? u.username + (u.password ? ":" + u.password : "") + "@" : "") + u.host;
+			return text.toLocaleLowerCase().indexOf(head.toLocaleLowerCase()) === 0;
+		} catch (e) { return false; }
+	}
+	function isHttpUri(uri) {
+		try {
+			var p = new URL(uri).protocol;
+			return p === "http:" || p === "https:";
+		} catch (e) { return false; }
+	}
+
+	/* OSC 8 link targets are xterm internals (pinned 6.0.0): a cell's
+	 * extended.urlId and the core's link service. Feature-checked: if a
+	 * version bump moves them, OSC 8 links only lose the persistent mark —
+	 * hover and Ctrl+click use public API. Only looked up once the terminal
+	 * has seen an http(s) OSC 8 sequence (slot.oscHttp, buildTerm). */
+	function oscLinkService(term) {
+		try {
+			var s = term._core && term._core._oscLinkService;
+			return (s && typeof s.getLinkData === "function") ? s : null;
+		} catch (e) { return null; }
+	}
+	function oscLinkIsHttp(osc, cell, cache) {
+		var id = (typeof cell.hasExtendedAttrs === "function" && cell.hasExtendedAttrs() &&
+		          cell.extended) ? cell.extended.urlId | 0 : 0;
+		if (!id) return false;
+		if (!(id in cache)) {
+			var d = null;
+			try { d = osc.getLinkData(id); } catch (e) { d = null; }
+			cache[id] = !!(d && isHttpUri(d.uri));
+		}
+		return cache[id];
+	}
+
+	/* Underline spans on the rows [top, end): want[key] = [line, x, width]. A
+	 * URL may wrap across rows, so whole logical lines (a row plus the rows
+	 * wrapped onto it, capped) are scanned; spans come out per row. */
+	function collectLinkSpans(slot, buf, top, end, want) {
+		var cell = buf.getNullCell();
+		var osc = slot.oscHttp ? oscLinkService(slot.term) : null;
+		var oscCache = {};
+		function add(line, x0, x1) {
+			if (line >= top && line < end && x1 > x0)
+				want[line + ":" + x0 + ":" + (x1 - x0)] = [line, x0, x1 - x0];
+		}
+		var y = top, back = 0, line, i, x;
+		while (y > 0 && back < 32 && (line = buf.getLine(y)) && line.isWrapped) { y--; back++; }
+		while (y < end) {
+			var rows = [y];
+			for (var ny = y + 1; ny < buf.length && rows.length < 64; ny++) {
+				line = buf.getLine(ny);
+				if (!line || !line.isWrapped) break;
+				rows.push(ny);
+			}
+			y = ny;
+			var joined = "";
+			for (i = 0; i < rows.length; i++) joined += buf.getLine(rows[i]).translateToString(true);
+			var hasUrl = /https?:\/\//i.test(joined);
+			if (!hasUrl && !osc) continue;
+
+			/* The text as the addon sees it (translateToString(true) per row,
+			 * joined), with each UTF-16 unit's cell: [line, x, width]. */
+			var text = "", pos = [];
+			for (i = 0; i < rows.length; i++) {
+				line = buf.getLine(rows[i]);
+				var trimTo = text.length, run = -1;
+				for (x = 0; x < line.length; x++) {
+					line.getCell(x, cell);
+					var w = cell.getWidth();
+					if (w === 0) continue;               /* right half of a wide char */
+					var ch = cell.getChars();
+					if (hasUrl) {
+						var s = ch || " ";
+						for (var k = 0; k < s.length; k++) pos.push([rows[i], x, w]);
+						text += s;
+						if (ch) trimTo = text.length;    /* trailing empty cells drop */
+					}
+					if (osc) {
+						var linked = oscLinkIsHttp(osc, cell, oscCache);
+						if (linked && run < 0) run = x;
+						else if (!linked && run >= 0) { add(rows[i], run, x); run = -1; }
+					}
+				}
+				if (run >= 0) add(rows[i], run, line.length);
+				if (hasUrl) { text = text.slice(0, trimTo); pos.length = trimTo; }
+			}
+			if (!hasUrl) continue;
+			URL_RE.lastIndex = 0;
+			var m;
+			while ((m = URL_RE.exec(text)) !== null) {
+				if (!addonAcceptsUrl(m[0])) continue;
+				var spans = {};                          /* line -> [x0, x1) */
+				for (var ci = m.index; ci < m.index + m[0].length; ci++) {
+					var p = pos[ci], sp = spans[p[0]];
+					if (!sp) spans[p[0]] = [p[1], p[1] + p[2]];
+					else { sp[0] = Math.min(sp[0], p[1]); sp[1] = Math.max(sp[1], p[1] + p[2]); }
+				}
+				for (var l in spans) add(+l, spans[l][0], spans[l][1]);
+			}
+		}
+	}
+
+	function markLinks(slot) {
+		slot.markTimer = 0;
+		var term = slot.term;
+		if (!term) return;
+		var buf = term.buffer.active;
+		if (buf.type !== "normal") return;    /* hidden there; kept for the way back */
+		var top = buf.viewportY, end = top + term.rows;
+		var lo = top - 2 * term.rows, hi = end + 2 * term.rows;
+		var want = {}, have = {};
+		if (linksEnabled) collectLinkSpans(slot, buf, top, end, want);
+		slot.marks = slot.marks.filter(function (mk) {
+			var line = mk.marker.line, key = line + ":" + mk.x + ":" + mk.w;
+			var keep = linksEnabled && !mk.marker.isDisposed && !have[key] &&
+			           (line >= top && line < end ? !!want[key] : line >= lo && line < hi);
+			if (keep) have[key] = true;
+			else mk.marker.dispose();          /* takes its decoration along */
+			return keep;
+		});
+		var cur = buf.baseY + buf.cursorY;    /* markers are cursor-relative */
+		for (var key in want) {
+			if (have[key]) continue;
+			var s = want[key];
+			var marker = term.registerMarker(s[0] - cur);
+			if (!marker) continue;
+			var deco = term.registerDecoration({ marker: marker, x: s[1], width: s[2],
+			                                     layer: "top" });
+			if (!deco) { marker.dispose(); continue; }
+			deco.onRender(function (el) { el.classList.add("link-mark"); });
+			slot.marks.push({ marker: marker, x: s[1], w: s[2] });
+		}
+	}
+
+	function scheduleLinkMarks(slot) {
+		if (slot.term && !slot.markTimer)
+			slot.markTimer = setTimeout(function () { markLinks(slot); }, 50);
+	}
+
 	function b64encode(str) {
 		var utf8 = new TextEncoder().encode(str);
 		var bin = "";
@@ -180,13 +387,29 @@
 			 * #d4d4d4 foreground — yields an invalid, invisible highlight. A color
 			 * with red <= 0x7f keeps the packed value in safe range everywhere. */
 			theme: { background: "#1e1e1e", foreground: "#d4d4d4",
-			         selectionBackground: "#264f78" }
+			         selectionBackground: "#264f78" },
+			linkHandler: oscLinkHandler   /* OSC 8 hyperlinks (see openLink) */
 		});
 		slot.term = term;
 		slot.fit = new FitAddon.FitAddon();
 		term.loadAddon(slot.fit);
 		slot.search = new SearchAddon.SearchAddon();
 		term.loadAddon(slot.search);
+		syncLinks(slot);
+		/* Persistent link marks: a pass after new output (which also covers
+		 * alternate-screen switches) and after the viewport moves — onRender
+		 * fires only for viewport changes, not for content redraws. OSC 8
+		 * targets are only inspected once an http(s) one went by (the handler
+		 * returns false, so xterm's own OSC 8 handling still runs). */
+		var markSoon = function () { scheduleLinkMarks(slot); };
+		term.onWriteParsed(markSoon);
+		term.onScroll(markSoon);
+		term.onResize(markSoon);
+		term.onRender(markSoon);
+		term.parser.registerOscHandler(8, function (data) {
+			if (/^[^;]*;\s*https?:/i.test(data)) slot.oscHttp = true;
+			return false;
+		});
 		/* Match position label ("3/12"); fires only with decorations on. */
 		slot.search.onDidChangeResults(function (r) {
 			if (slot.id !== activeId || !findbar.classList.contains("open"))
@@ -341,6 +564,7 @@
 		termsEl.appendChild(div);
 
 		slots[id] = { id: id, btn: btn, div: div, term: null, fit: null,
+		              links: null, marks: [], markTimer: 0, oscHttp: false,
 		              exited: false, lastCols: 0, lastRows: 0 };
 	}
 
@@ -348,6 +572,7 @@
 		var slot = slots[id];
 		if (!slot) return;
 		if (slot.term) bridge.post("pty.stop", { id: id });
+		clearTimeout(slot.markTimer);
 		if (slot.term) slot.term.dispose();
 		slot.btn.remove();
 		slot.div.remove();
@@ -469,6 +694,12 @@
 		}
 		searchEnabled = !(p && p.search === false);
 		if (!searchEnabled) closeFind();
+		var links = !(p && p.links === false);
+		if (links !== linksEnabled) {
+			linksEnabled = links;
+			if (!linksEnabled) linkLeave();      /* drop a pending tooltip */
+			for (var lid in slots) syncLinks(slots[lid]);
+		}
 		sync(p && p.count);
 	});
 

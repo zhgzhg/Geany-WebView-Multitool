@@ -1443,6 +1443,22 @@ extern "C" void wv_host_reload(WvHost *h)
 		h->core->Reload();
 }
 
+/* The OS default handler: ShellExecute, as the navigation handlers'
+ * external-link fallback (and Geany's own browser launch on Windows). */
+extern "C" void wv_host_open_external(const char *url)
+{
+	if (url == nullptr || *url == '\0')
+		return;
+	wchar_t *w = u8_to_w(url);
+	if (w == nullptr)
+		return;
+	HINSTANCE r = ShellExecuteW(nullptr, L"open", w, nullptr, nullptr, SW_SHOWNORMAL);
+	if (reinterpret_cast<INT_PTR>(r) <= 32)   /* documented failure range */
+		g_warning("GWV: could not open %s (ShellExecute error %d)",
+		          url, (int) reinterpret_cast<INT_PTR>(r));
+	g_free(w);
+}
+
 /* WebView2 ships the browser's own find bar (Ctrl+F is a browser accelerator,
  * kept enabled for browsing views) — no plugin-side find UI or API needed. */
 extern "C" gboolean wv_host_needs_find_ui(void) { return FALSE; }
@@ -1536,6 +1552,13 @@ extern "C" WvHost *wv_host_new(GtkWidget *container, const WvHostConfig *config,
 
 extern "C" void wv_host_navigate(WvHost *, const char *) {}
 extern "C" void wv_host_set_html(WvHost *, const char *) {}
+/* No webview runs here, so nothing asks; GTK's opener keeps it functional
+ * without pulling the Windows headers into the stub. */
+extern "C" void wv_host_open_external(const char *url)
+{
+	if (url != nullptr && *url != '\0')
+		gtk_show_uri_on_window(nullptr, url, GDK_CURRENT_TIME, nullptr);
+}
 extern "C" void wv_host_post_message(WvHost *, const char *) {}
 extern "C" void wv_host_map_dir(WvHost *, const char *, const char *) {}
 extern "C" void wv_host_put_virtual(WvHost *, const char *, const char *, gssize, const char *) {}

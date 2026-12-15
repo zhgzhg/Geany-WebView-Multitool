@@ -5,6 +5,7 @@ library                  version   license
 @xterm/xterm             6.0.0     MIT
 @xterm/addon-fit         0.11.0    MIT
 @xterm/addon-search      0.16.0    MIT
+@xterm/addon-web-links   0.12.0    MIT
 markdown-it              15.0.3    MIT
 markdown-it-task-lists   2.1.1     ISC
 markdown-it-anchor       10.1.0    Unlicense

@@ -107,6 +107,22 @@ void gwv_browser_sync_home(GwvState *st)
 	g_free(tip);
 }
 
+/* Links from the other panes (preview, terminals) land here by option.
+ * Revealing the tab also warms up the lazily created pane; the host queues
+ * the URL until it is ready. A terminal sits outside the sidebar, which may
+ * be hidden — show it, as reveal_terminal does for the message window. */
+gboolean gwv_browser_open(GwvState *st, const char *url)
+{
+	if (st->browser == NULL || st->browser->host == NULL)
+		return FALSE;
+	GtkWidget *nb = st->plugin->geany_data->main_widgets->sidebar_notebook;
+	if (!gtk_widget_get_mapped(nb))
+		keybindings_send_command(GEANY_KEY_GROUP_VIEW, GEANY_KEYS_VIEW_SIDEBAR);
+	wv_host_navigate(st->browser->host, url);
+	gwv_view_reveal(st->browser, GTK_NOTEBOOK(nb));
+	return TRUE;
+}
+
 /* ------------------------------- lifecycle ------------------------------- */
 
 void gwv_browser_create(GwvState *st)

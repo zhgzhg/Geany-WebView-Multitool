@@ -16,6 +16,11 @@ void gwv_browser_destroy(GwvState *st);
 /* Refresh UI derived from settings (Home button tooltip). */
 void gwv_browser_sync_home(GwvState *st);
 
+/* Show `url` in the pane: navigate it and bring its tab (and a hidden
+ * sidebar) to the front. FALSE when there is no pane — disabled, or no web
+ * runtime — so the caller can fall back to the OS browser. */
+gboolean gwv_browser_open(GwvState *st, const char *url);
+
 G_END_DECLS
 
 #endif /* GEANYWEBVIEW_VIEWS_BROWSER_H */

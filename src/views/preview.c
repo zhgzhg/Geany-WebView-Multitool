@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: GPL-2.0-only
  */
 #include "views/preview.h"
+#include "views/browser.h"
 #include "view.h"
 #include "findbar.h"
 #include "settings.h"
@@ -381,17 +382,13 @@ static gboolean on_preview_navigate(GwvView *v, const char *url)
 	if (g_strcmp0(host, GWV_DOC_HOST) != 0) {
 		/* Only schemes the pane can show; mailto: and friends stay with the
 		 * OS. No pane (setting off, pane disabled, or no web runtime) also
-		 * falls through. The click came from the sidebar, so the sidebar is
-		 * visible; revealing the tab is enough — it also warms up the lazily
-		 * created pane, and the host queues the URL until it is ready. */
+		 * falls through. */
 		const gchar *scheme = g_uri_get_scheme(u);   /* GUri lowercases it */
 		gboolean handled = FALSE;
-		if (st->links_in_browser && st->browser != NULL && st->browser->host != NULL &&
-		    (g_strcmp0(scheme, "http") == 0 || g_strcmp0(scheme, "https") == 0)) {
+		if (st->links_in_browser &&
+		    (g_strcmp0(scheme, "http") == 0 || g_strcmp0(scheme, "https") == 0) &&
+		    gwv_browser_open(st, url)) {
 			g_debug("GWV: preview link -> browser pane: %s", url);
-			wv_host_navigate(st->browser->host, url);
-			gwv_view_reveal(st->browser,
-				GTK_NOTEBOOK(st->plugin->geany_data->main_widgets->sidebar_notebook));
 			handled = TRUE;
 		}
 		g_uri_unref(u);

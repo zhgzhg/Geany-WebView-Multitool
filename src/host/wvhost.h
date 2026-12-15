@@ -96,6 +96,14 @@ void     wv_host_navigate     (WvHost *host, const char *url);
 void     wv_host_set_html     (WvHost *host, const char *html);
 
 /*
+ * Open `url` outside the plugin, with the OS default handler — for http(s)
+ * the user's default web browser. The same opener pinned views fall back to
+ * for links the view does not handle. Callers vet the scheme: the opener
+ * launches whatever the string names.
+ */
+void     wv_host_open_external(const char *url);
+
+/*
  * Bring the engine up now instead of waiting for the pane to be shown (eager
  * views, and reveal). Lazy views skip this; their engine initializes when the
  * container is first shown.

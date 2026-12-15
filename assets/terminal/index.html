@@ -32,6 +32,10 @@
   .slot { position:absolute; inset:0; padding:4px; box-sizing:border-box; display:none;
           overflow:hidden; }
   .slot.active { display:block; }
+  /* Persistent mark under recognized links (term.js decorations; the solid
+     hover underline is xterm's own). Clicks pass through to the terminal. */
+  .xterm .xterm-decoration-container .link-mark {
+    pointer-events:none; box-sizing:border-box; border-bottom:1px dotted #3794ff; }
   /* Find bar (Ctrl+F): overlay top-right, above the active terminal. */
   #findbar { position:absolute; top:4px; right:14px; z-index:3; display:none;
              align-items:center; gap:4px; padding:3px 6px;
@@ -64,6 +68,7 @@
   <script src="vendor/xterm.js"></script>
   <script src="vendor/addon-fit.js"></script>
   <script src="vendor/addon-search.js"></script>
+  <script src="vendor/addon-web-links.js"></script>
   <script src="term.js"></script>
 </body>
 </html>
