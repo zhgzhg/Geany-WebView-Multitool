@@ -165,6 +165,11 @@ Pty *pty_spawn(const char *shell, const char *cwd, int cols, int rows,
 	ZeroMemory(&si, sizeof si);
 	si.StartupInfo.cb = sizeof si;
 	si.lpAttributeList = attr;
+	/* Std handles explicitly NULL, so the shell gets the pseudoconsole's.
+	 * Without this a Geany started with redirected output (from a terminal,
+	 * a script) hands its own stdout/stderr to the shell, whose output then
+	 * bypasses the pane. */
+	si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
 
 	PROCESS_INFORMATION pi;
 	ZeroMemory(&pi, sizeof pi);
