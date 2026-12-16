@@ -215,6 +215,7 @@ static void gwv_cleanup(GeanyPlugin *plugin, gpointer pdata)
 	ui_set_statusbar(FALSE, "%s", "");
 	g_free(st->bridge_js);
 	g_free(st->doc_host_dir);
+	g_free(st->doc_host);
 	g_free(st->config_path);
 	g_free(st->preview_theme);
 	g_free(st->term_font_family);

@@ -112,6 +112,8 @@ struct WvHost {
 	gboolean         ready;
 	gchar           *pending_url;  /* navigate requested before ready       */
 	gchar           *pending_html; /* set_html requested before ready       */
+	GHashTable      *mounts;       /* host name -> folder (map_dir), served by
+	                                * request interception                  */
 	GtkWidget       *warmup_toplevel; /* deferred-warmup toplevel, one-shot  */
 	gulong           warmup_map_id;
 #endif
@@ -714,9 +716,83 @@ static void virtual_doc_free(gpointer data)
 	g_free(d);
 }
 
+/* Route https://<host_name>/ requests to WebResourceRequestedHandler (add) or
+ * stop doing so. The filter must be the source-kinds variant where available:
+ * the deprecated one misses navigations of isolated sandboxed iframes (the
+ * HTML preview!), which then hit real DNS and error out. */
+static HRESULT host_filter(WvHost *h, const char *host_name, gboolean add,
+                           gboolean *all_sources)
+{
+	gchar *filter8 = g_strdup_printf("https://%s/*", host_name);
+	wchar_t *filter_w = u8_to_w(filter8);
+	HRESULT hr;
+	ICoreWebView2_22 *c22 = nullptr;
+	if (SUCCEEDED(h->core->QueryInterface(__uuidof(ICoreWebView2_22),
+	                                      reinterpret_cast<void **>(&c22))) &&
+	    c22 != nullptr) {
+		hr = add ? c22->AddWebResourceRequestedFilterWithRequestSourceKinds(
+		               filter_w, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+		               COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)
+		         : c22->RemoveWebResourceRequestedFilterWithRequestSourceKinds(
+		               filter_w, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+		               COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL);
+		c22->Release();
+	} else {
+		hr = add ? h->core->AddWebResourceRequestedFilter(
+		               filter_w, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)
+		         : h->core->RemoveWebResourceRequestedFilter(
+		               filter_w, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+	}
+	if (all_sources != nullptr)
+		*all_sources = (c22 != nullptr);
+	g_free(filter_w);
+	g_free(filter8);
+	return hr;
+}
+
+/* A file of a map_dir'd folder as a response body streamed from disk, or NULL
+ * when missing or outside the folder (no ../ escapes). */
+static IStream *mount_open(const char *folder, const char *rel, gchar **mime)
+{
+	gchar *full = g_build_filename(folder, rel, NULL);
+	gchar *canon = g_canonicalize_filename(full, NULL);
+	gchar *root = g_canonicalize_filename(folder, NULL);
+	gchar *root_sl = g_str_has_suffix(root, G_DIR_SEPARATOR_S)
+	                 ? g_strdup(root) : g_strconcat(root, G_DIR_SEPARATOR_S, NULL);
+	IStream *stream = nullptr;
+	if (g_str_has_prefix(canon, root_sl) && g_file_test(canon, G_FILE_TEST_IS_REGULAR)) {
+		wchar_t *w = u8_to_w(canon);
+		if (FAILED(SHCreateStreamOnFileEx(w, STGM_READ | STGM_SHARE_DENY_NONE,
+		                                  FILE_ATTRIBUTE_NORMAL, FALSE, nullptr, &stream)))
+			stream = nullptr;
+		g_free(w);
+	}
+	if (stream != nullptr) {
+		gchar *lower = g_ascii_strdown(canon, -1);
+		*mime = gwv_assets_mime(lower);           /* web types, incl. SVG */
+		g_free(lower);
+		if (g_strcmp0(*mime, "application/octet-stream") == 0) {
+			gchar *ctype = g_content_type_guess(canon, nullptr, 0, nullptr);
+			gchar *guess = g_content_type_get_mime_type(ctype);
+			if (guess != nullptr) {
+				g_free(*mime);
+				*mime = guess;
+			}
+			g_free(ctype);
+		}
+	}
+	g_free(full);
+	g_free(canon);
+	g_free(root);
+	g_free(root_sl);
+	return stream;
+}
+
 /* Serves every https://<virtual_host>/ request from the published in-memory
- * documents and the embedded assets (assets.h) — the from-memory replacement
- * for SetVirtualHostNameToFolderMapping, which can only map disk folders. */
+ * documents and the embedded assets (assets.h), and the map_dir'd hosts from
+ * their folders. Not SetVirtualHostNameToFolderMapping: a page only sees the
+ * folder mappings that existed when it loaded, and the preview page lives on
+ * while the documents it shows move between folders. */
 class WebResourceRequestedHandler
 	: public ICoreWebView2WebResourceRequestedEventHandler {
 	LONG      ref_ = 1;
@@ -764,15 +840,25 @@ public:
 		if (uri_w == nullptr)
 			return S_OK;
 
-		/* Extract the decoded path (query ignored) via GLib's URI parser. */
-		GBytes *bytes = nullptr;
-		gchar  *mime = nullptr;
-		gchar  *uri8 = w_to_u8(uri_w);
+		/* Extract host + decoded path (query ignored) via GLib's URI parser. */
+		GBytes  *bytes = nullptr;
+		IStream *file = nullptr;      /* a mapped folder's file, from disk */
+		gchar   *mime = nullptr;
+		gchar   *uri8 = w_to_u8(uri_w);
 		CoTaskMemFree(uri_w);
 		GUri *u = (uri8 != nullptr) ? g_uri_parse(uri8, G_URI_FLAGS_NONE, nullptr) : nullptr;
 		if (u != nullptr) {
+			const gchar *host = g_uri_get_host(u);
 			const gchar *path = g_uri_get_path(u);
-			if (path != nullptr && *path == '/') {
+			const gchar *folder = (host != nullptr)
+				? static_cast<const gchar *>(g_hash_table_lookup(h->mounts, host))
+				: nullptr;
+			if (path == nullptr || *path != '/') {
+				/* nothing to serve */
+			} else if (folder != nullptr) {
+				file = mount_open(folder, path + 1, &mime);
+			} else if (host != nullptr && h->cfg_virtual_host != nullptr &&
+			           g_ascii_strcasecmp(host, h->cfg_virtual_host) == 0) {
 				const char *rel = path + 1;
 				VirtualDoc *doc = static_cast<VirtualDoc *>(
 					g_hash_table_lookup(h->virtuals, rel));
@@ -788,15 +874,17 @@ public:
 			g_uri_unref(u);
 		}
 		g_debug("GWV: webres %s -> %s", uri8 != nullptr ? uri8 : "(null)",
-		        bytes != nullptr ? "served" : "404");
+		        (bytes != nullptr || file != nullptr) ? "served" : "404");
 		g_free(uri8);
 
 		ICoreWebView2WebResourceResponse *response = nullptr;
-		if (bytes != nullptr) {
-			gsize len = 0;
-			gconstpointer data = g_bytes_get_data(bytes, &len);
-			IStream *stream = SHCreateMemStream(
-				static_cast<const BYTE *>(data), (UINT) len);
+		if (bytes != nullptr || file != nullptr) {
+			IStream *stream = file;
+			if (stream == nullptr) {
+				gsize len = 0;
+				gconstpointer data = g_bytes_get_data(bytes, &len);
+				stream = SHCreateMemStream(static_cast<const BYTE *>(data), (UINT) len);
+			}
 			gchar *hdr8 = g_strdup_printf("Content-Type: %s", mime);
 			wchar_t *hdr_w = u8_to_w(hdr8);
 			h->env->CreateWebResourceResponse(stream, 200, L"OK", hdr_w, &response);
@@ -965,36 +1053,27 @@ public:
 		h->core->add_ProcessFailed(pfh, &h->procfail_token);
 		pfh->Release();
 
-		/* Serve all https://<virtual_host>/ requests from embedded assets +
-		 * published in-memory documents via request interception (folder
-		 * mapping only remains for map_dir'd disk hosts, e.g. the doc's dir).
-		 * The filter must be the source-kinds variant where available: the
-		 * deprecated one misses navigations of isolated sandboxed iframes
-		 * (the HTML preview!), which then hit real DNS and error out. */
+		/* Serve https://<virtual_host>/ (embedded assets + published
+		 * in-memory documents) and the map_dir'd hosts (local folders, e.g.
+		 * the doc's dir — including those mapped while the engine was still
+		 * coming up) via request interception. */
+		WebResourceRequestedHandler *wh = new WebResourceRequestedHandler(h->link);
+		h->core->add_WebResourceRequested(wh, &h->webres_token);
+		wh->Release();
 		if (h->cfg_virtual_host != nullptr) {
-			gchar *filter8 = g_strdup_printf("https://%s/*", h->cfg_virtual_host);
-			wchar_t *filter_w = u8_to_w(filter8);
-			HRESULT fr;
-			ICoreWebView2_22 *c22 = nullptr;
-			if (SUCCEEDED(h->core->QueryInterface(__uuidof(ICoreWebView2_22),
-			                                      reinterpret_cast<void **>(&c22))) &&
-			    c22 != nullptr) {
-				fr = c22->AddWebResourceRequestedFilterWithRequestSourceKinds(
-					filter_w, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
-					COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL);
-				c22->Release();
-			} else {
-				fr = h->core->AddWebResourceRequestedFilter(
-					filter_w, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
-			}
-			WebResourceRequestedHandler *wh = new WebResourceRequestedHandler(h->link);
-			h->core->add_WebResourceRequested(wh, &h->webres_token);
-			wh->Release();
-			g_debug("GWV: asset interception on '%s' (%s) hr=0x%08lx",
-			        filter8, c22 != nullptr ? "all sources" : "legacy filter",
+			gboolean all = FALSE;
+			HRESULT fr = host_filter(h, h->cfg_virtual_host, TRUE, &all);
+			g_debug("GWV: asset interception on 'https://%s/*' (%s) hr=0x%08lx",
+			        h->cfg_virtual_host, all ? "all sources" : "legacy filter",
 			        (unsigned long) fr);
-			g_free(filter_w);
-			g_free(filter8);
+		}
+		GHashTableIter it;
+		gpointer key, val;
+		g_hash_table_iter_init(&it, h->mounts);
+		while (g_hash_table_iter_next(&it, &key, &val)) {
+			HRESULT mr = host_filter(h, static_cast<const char *>(key), TRUE, nullptr);
+			g_debug("GWV: map_dir '%s' -> '%s' hr=0x%08lx", static_cast<const char *>(key),
+			        static_cast<const char *>(val), (unsigned long) mr);
 		}
 
 		host_update_bounds(h);
@@ -1259,29 +1338,27 @@ static GdkFilterReturn focus_filter(GdkXEvent *xevent, GdkEvent *event, gpointer
 	return GDK_FILTER_CONTINUE;
 }
 
-/* Map/re-map a virtual host to a folder (e.g. the current document's directory)
- * so its images/files load from the page. Needs ICoreWebView2_3; no-op until the
- * engine is up. */
+/* Map a virtual host to a folder (e.g. the current document's directory) so its
+ * images/files load from the page — served by WebResourceRequestedHandler, so
+ * a change applies to the very next request, live page or not. Valid at any
+ * time: hosts mapped before the engine is up are routed once it is. */
 extern "C" void wv_host_map_dir(WvHost *h, const char *host_name, const char *folder)
 {
-	if (h == nullptr || h->core == nullptr || host_name == nullptr)
+	if (h == nullptr || host_name == nullptr || h->mounts == nullptr)
 		return;
-	ICoreWebView2_3 *c3 = nullptr;
-	if (FAILED(h->core->QueryInterface(__uuidof(ICoreWebView2_3),
-	                                   reinterpret_cast<void **>(&c3))) || c3 == nullptr)
-		return;
-	wchar_t *host_w = u8_to_w(host_name);
-	c3->ClearVirtualHostNameToFolderMapping(host_w);      /* drop any prior mapping */
-	if (folder != nullptr && *folder != '\0') {
-		wchar_t *folder_w = u8_to_w(folder);
-		HRESULT mr = c3->SetVirtualHostNameToFolderMapping(
-			host_w, folder_w, COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS);
-		g_debug("GWV: map_dir '%s' -> '%s' hr=0x%08lx",
-		        host_name, folder, (unsigned long) mr);
-		g_free(folder_w);
+	gchar *key = g_ascii_strdown(host_name, -1);   /* URLs carry hosts lowercased */
+	gboolean had = g_hash_table_contains(h->mounts, key);
+	gboolean want = (folder != nullptr && *folder != '\0');
+	if (want)
+		g_hash_table_replace(h->mounts, g_strdup(key), g_strdup(folder));
+	else
+		g_hash_table_remove(h->mounts, key);
+	if (h->core != nullptr && had != want) {
+		HRESULT mr = host_filter(h, key, want, nullptr);
+		g_debug("GWV: map_dir '%s' -> '%s' hr=0x%08lx", key,
+		        want ? folder : "(none)", (unsigned long) mr);
 	}
-	g_free(host_w);
-	c3->Release();
+	g_free(key);
 }
 
 extern "C" void wv_host_put_virtual(WvHost *h, const char *path,
@@ -1313,6 +1390,7 @@ extern "C" WvHost *wv_host_new(GtkWidget *container, const WvHostConfig *config,
 	h->link = link_new(h);
 	h->virtuals = g_hash_table_new_full(g_str_hash, g_str_equal,
 	                                    g_free, virtual_doc_free);
+	h->mounts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
 
 	gtk_widget_set_can_focus(container, TRUE);
 	h->draw_id    = g_signal_connect(container, "draw", G_CALLBACK(placeholder_draw), h);
@@ -1505,6 +1583,7 @@ extern "C" void wv_host_destroy(WvHost *h)
 	g_free(h->pending_url);
 	g_free(h->pending_html);
 	g_clear_pointer(&h->virtuals, g_hash_table_unref);
+	g_clear_pointer(&h->mounts, g_hash_table_unref);
 	host_free_config(h);
 	g_free(h);
 }

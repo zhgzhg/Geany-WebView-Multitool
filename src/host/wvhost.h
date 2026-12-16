@@ -111,10 +111,12 @@ void     wv_host_open_external(const char *url);
 void     wv_host_warmup       (WvHost *host);
 
 /*
- * Map (or re-map) an additional virtual host name to a local folder, so the page
- * can load that folder's files (e.g. images next to the current document) as
- * https://<host_name>/... Pass folder=NULL/"" to remove the mapping. No-op until
- * the engine is ready.
+ * Map an additional virtual host name to a local folder, so the page can load
+ * that folder's files (e.g. images next to the current document) as
+ * https://<host_name>/... Pass folder=NULL/"" to remove the mapping. Valid at
+ * any time, and effective from the next request on. Give each folder its own
+ * host name rather than re-pointing one: pages reuse image URLs they have
+ * already loaded.
  */
 void     wv_host_map_dir      (WvHost *host, const char *host_name, const char *folder);
 

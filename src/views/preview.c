@@ -165,16 +165,23 @@ static void update_preview(GwvState *st)
 			text = wrapped;
 		}
 		/* Serve the document's own directory so relative images (![](pic.png))
-		 * resolve; the page sets its <base> to it. Untitled docs have no dir. */
+		 * resolve; the page sets its <base> to it. Untitled docs have no dir.
+		 * Each folder gets a host of its own: the long-lived page reuses an
+		 * image URL it has already loaded, so with one shared host the
+		 * previous folder's pic.png would stand in for this one's. */
 		gchar *dir = gwv_doc_dir(doc);
 		gchar *base = NULL;
 		if (dir != NULL) {
 			if (g_strcmp0(dir, st->doc_host_dir) != 0) {
-				wv_host_map_dir(v->host, GWV_DOC_HOST, dir);
+				gchar *sum = g_compute_checksum_for_string(G_CHECKSUM_SHA256, dir, -1);
+				g_free(st->doc_host);
+				st->doc_host = g_strdup_printf("%.16s." GWV_DOC_HOST, sum);
+				g_free(sum);
+				wv_host_map_dir(v->host, st->doc_host, dir);
 				g_free(st->doc_host_dir);
 				st->doc_host_dir = g_strdup(dir);
 			}
-			base = wv_host_format_url(GWV_DOC_HOST, "");
+			base = wv_host_format_url(st->doc_host, "");
 		}
 		bridge_post_text(v->bridge, "preview.base", "url", base != NULL ? base : "");
 		bridge_post_text(v->bridge, "preview.md",   "text", text ? text : "");
@@ -379,7 +386,7 @@ static gboolean on_preview_navigate(GwvView *v, const char *url)
 		return FALSE;
 	const gchar *host = g_uri_get_host(u);
 	const gchar *path = g_uri_get_path(u);        /* percent-decoded, no #/? */
-	if (g_strcmp0(host, GWV_DOC_HOST) != 0) {
+	if (host == NULL || !g_str_has_suffix(host, "." GWV_DOC_HOST)) {
 		/* Only schemes the pane can show; mailto: and friends stay with the
 		 * OS. No pane (setting off, pane disabled, or no web runtime) also
 		 * falls through. */
@@ -394,7 +401,9 @@ static gboolean on_preview_navigate(GwvView *v, const char *url)
 		g_uri_unref(u);
 		return handled;
 	}
-	if (st->doc_host_dir == NULL || path == NULL || *path == '\0') {
+	/* Only the current document's host resolves; a stale folder's is inert. */
+	if (st->doc_host_dir == NULL || g_strcmp0(host, st->doc_host) != 0 ||
+	    path == NULL || *path == '\0') {
 		g_uri_unref(u);
 		return TRUE;
 	}
@@ -499,6 +508,9 @@ void gwv_preview_destroy(GwvState *st)
 	st->preview = NULL;
 	st->preview_pin = NULL;   /* the pin is a UI toggle of the destroyed pane */
 	st->preview_stale = FALSE;
+	/* A re-created pane starts with no folder mapped. */
+	g_clear_pointer(&st->doc_host_dir, g_free);
+	g_clear_pointer(&st->doc_host, g_free);
 }
 
 void gwv_preview_connect_signals(GwvState *st)

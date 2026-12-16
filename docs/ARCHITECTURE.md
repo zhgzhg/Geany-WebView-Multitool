@@ -54,6 +54,10 @@ destroy, plus:
   tabs there do initialize at startup (known, harmless).
 - `wv_host_map_dir()` — maps an extra virtual host to a local folder (used
   for the document's directory, so relative images work in the preview).
+  Valid any time, effective from the next request. The preview gives each
+  folder its own host (`<hash>.geanyview.doc`): its page lives on across
+  documents and reuses image URLs it has loaded, so one shared host showed
+  the previous folder's same-named images.
 - `wv_host_put_virtual()` — publishes an in-memory document under the asset
   host (the rendered HTML preview never touches disk).
 - `WvHostConfig.allow_browsing` — pinned views (preview/terminal) cancel any
@@ -117,8 +121,10 @@ registered at module load. Consequences:
 - Serving: the WebKitGTK backend registers the `geanyview://` scheme
   (secure + CORS-enabled, lookup order: published virtuals → embedded assets
   → mapped folders). The Windows backend intercepts `WebResourceRequested`
-  on the asset host and answers from memory (`SHCreateMemStream`); mapped
-  folders still use `SetVirtualHostNameToFolderMapping`.
+  on the asset host and answers from memory (`SHCreateMemStream`), and on
+  mapped hosts streams the folder's files (`SHCreateStreamOnFileEx`). Not
+  `SetVirtualHostNameToFolderMapping`: a page only sees the mappings that
+  existed when it loaded, so a later document folder never resolved.
 
 **Vendored web libraries** (xterm.js, markdown-it, …) are fetched by
 `scripts/fetch-assets.sh` at pinned versions and patched by version-pinned

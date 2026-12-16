@@ -27,7 +27,9 @@ geany -v
 - [ ] A `---` YAML front matter block at the top (also `+++` TOML, `;;;`
       JSON) shows as a highlighted code block; an unclosed `---` stays a
       horizontal rule.
-- [ ] Relative local images resolve against the document's folder.
+- [ ] Relative local images resolve against the document's folder — also
+      after switching to a document in another folder that has a same-named
+      image (each shows its own), and for one opened right after startup.
 - [ ] Section links scroll; external links open in the **OS browser**.
 - [ ] With "Open external links in the Web Browser (WVM) pane" enabled, an
       http(s) link — also a `target=_blank` one and a middle-click — opens in

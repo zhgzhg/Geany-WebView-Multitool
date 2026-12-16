@@ -33,7 +33,7 @@ G_BEGIN_DECLS
 
 #define GWV_HTMLPREVIEW_FILE "_htmlpreview.html"
 #define GWV_VIRTUAL_HOST     "geanyview.local"
-#define GWV_DOC_HOST         "geanyview.doc"   /* current doc's dir, for relative images */
+#define GWV_DOC_HOST         "geanyview.doc"   /* <hash>.<this>: a doc's folder (images) */
 #define GWV_WEBVIEW2_URL     "https://developer.microsoft.com/microsoft-edge/webview2/"
 
 typedef struct GwvState GwvState;
@@ -83,7 +83,8 @@ struct GwvState {
 	                                NULL = follow the active document. Not
 	                                persisted — it names a specific open doc. */
 	int          html_ver;       /* cache-buster for the served HTML preview */
-	gchar       *doc_host_dir;   /* dir currently mapped to GWV_DOC_HOST     */
+	gchar       *doc_host_dir;   /* folder of the previewed doc, served at... */
+	gchar       *doc_host;       /* ...this host: <hash>.GWV_DOC_HOST       */
 
 	/* Settings, persisted to a GKeyFile in the Geany plugin config dir. */
 	gchar       *config_path;
