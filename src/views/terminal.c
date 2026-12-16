@@ -15,18 +15,7 @@ static gchar *resolve_shell(GwvState *st)
 {
 	if (st->term_shell != NULL && *st->term_shell != '\0')
 		return g_strdup(st->term_shell);       /* user-configured command */
-#ifdef G_OS_WIN32
-	gchar *p;
-	if ((p = g_find_program_in_path("pwsh.exe")) != NULL)       return p;
-	if ((p = g_find_program_in_path("powershell.exe")) != NULL) return p;
-	if ((p = g_find_program_in_path("cmd.exe")) != NULL)        return p;
-	return g_strdup("cmd.exe");
-#else
-	const gchar *sh = g_getenv("SHELL");
-	if (sh != NULL && *sh != '\0')
-		return g_strdup(sh);
-	return g_strdup("/bin/bash");
-#endif
+	return pty_default_shell();                /* platform auto-detection */
 }
 
 /* One terminal instance: the page multiplexes several xterm.js terminals over

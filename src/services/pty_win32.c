@@ -134,6 +134,38 @@ static DWORD WINAPI exit_main(LPVOID param)
 
 /* -------------------------------------- API ------------------------------- */
 
+/* The default shells start as UTF-8 sessions; Windows otherwise keeps legacy
+ * code pages. The console code pages decide how native programs' bytes are
+ * read (cmd's `type`, Python, Git, MinGW tools: OEM, e.g. cp866), and Windows
+ * PowerShell 5.1's Get-Content (`cat`, `type`, `gc`) reads files without a BOM
+ * in the ANSI code page (e.g. cp1251) — UTF-8 text came out as mojibake.
+ * PowerShell 7 already reads UTF-8; a profile's own Get-Content default wins.
+ * BOM-less legacy files need `cat -Encoding Default` now. */
+#define PTY_PS_UTF8_INIT \
+	"[Console]::InputEncoding = [Console]::OutputEncoding = $OutputEncoding = " \
+	"New-Object Text.UTF8Encoding $false; " \
+	"if ($PSVersionTable.PSVersion.Major -lt 6 -and " \
+	"-not $PSDefaultParameterValues.Contains('Get-Content:Encoding')) " \
+	"{ $PSDefaultParameterValues['Get-Content:Encoding'] = 'UTF8' }"
+
+gchar *pty_default_shell(void)
+{
+	static const char *const pwsh[] = { "pwsh.exe", "powershell.exe" };
+	for (gsize i = 0; i < G_N_ELEMENTS(pwsh); i++) {
+		gchar *p = g_find_program_in_path(pwsh[i]);
+		if (p != NULL) {
+			gchar *cmd = g_strdup_printf("\"%s\" -NoLogo -NoExit -Command \"%s\"",
+			                             p, PTY_PS_UTF8_INIT);
+			g_free(p);
+			return cmd;
+		}
+	}
+	gchar *p = g_find_program_in_path("cmd.exe");
+	gchar *cmd = g_strdup_printf("\"%s\" /K chcp 65001>nul", p != NULL ? p : "cmd.exe");
+	g_free(p);
+	return cmd;
+}
+
 Pty *pty_spawn(const char *shell, const char *cwd, int cols, int rows,
                const PtyCallbacks *cb, gpointer user)
 {

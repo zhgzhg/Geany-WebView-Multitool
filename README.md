@@ -17,7 +17,8 @@ this plugin:
   files open them in the editor, external links in your OS browser — or,
   by option, in the Web Browser (WVM) pane, to stay inside Geany.
 - **Terminal (WVM)** *(message window, and optionally right of the editor)* —
-  a real shell terminal (xterm.js): ConPTY + PowerShell/cmd on Windows,
+  a real shell terminal (xterm.js): ConPTY + PowerShell/cmd on Windows
+  (started as a UTF-8 session, so `cat` shows UTF-8 files correctly),
   forkpty + `$SHELL` on Linux/macOS. Up to 8 instances per pane with in-pane
   tabs and an activity indicator on background tabs. Web links in the output
   (plain URLs and OSC 8 hyperlinks) are underlined and open on Ctrl+click —

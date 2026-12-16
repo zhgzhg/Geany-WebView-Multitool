@@ -1,7 +1,7 @@
 /*
  * pty.h — a small pseudo-terminal service.
  *
- * Backends: ConPTY (src/services/pty_win32.c), forkpty (src/services/pty_posix.c, M4).
+ * Backends: ConPTY (src/services/pty_win32.c), forkpty (src/services/pty_unix.c).
  * Transport-agnostic: it deals in raw bytes; base64/JSON framing lives in the
  * bridge layer.
  *
@@ -30,6 +30,13 @@ typedef struct {
  */
 Pty  *pty_spawn (const char *shell, const char *cwd, int cols, int rows,
                  const PtyCallbacks *cb, gpointer user);
+
+/*
+ * The platform's default interactive shell, as a full command line for
+ * pty_spawn() (newly allocated): $SHELL (else /bin/bash) on Unix; on Windows
+ * PowerShell (7 preferred) or cmd, started as a UTF-8 session (pty_win32.c).
+ */
+gchar *pty_default_shell(void);
 
 /* Write input bytes to the child. */
 void  pty_write (Pty *pty, const char *bytes, gsize len);

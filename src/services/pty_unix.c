@@ -136,6 +136,12 @@ static gpointer reader_main(gpointer param)
 
 /* -------------------------------------- API ------------------------------- */
 
+gchar *pty_default_shell(void)
+{
+	const gchar *sh = g_getenv("SHELL");
+	return g_strdup((sh != NULL && *sh != '\0') ? sh : "/bin/bash");
+}
+
 Pty *pty_spawn(const char *shell, const char *cwd, int cols, int rows,
                const PtyCallbacks *cb, gpointer user)
 {

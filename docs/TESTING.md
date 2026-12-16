@@ -58,6 +58,8 @@ geany -v
 - [ ] Shell spawns in the current document's directory; typing, colors,
       resize (drag the splitter) all work.
 - [ ] `exit` + Enter restarts the shell.
+- [ ] Windows, auto-detected shell: `cat`/`type` of a UTF-8 file without a BOM
+      shows Cyrillic correctly in PowerShell and cmd (UTF-8 session).
 - [ ] Bound Geany chords reach the shell while focused (Ctrl+K, Ctrl+W …
       Linux/macOS: via the key snooper); Ctrl+Shift+C/V copy/paste,
       Ctrl+Shift+E focuses the editor.
